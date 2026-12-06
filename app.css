@@ -369,3 +369,12 @@ header h1,.fach .t,.fachkopf h2,.themakopf h2,.end h2,.sticker h2,.wide .t,.welt
 /* Stufen-Abzeichen (Einstieg, Mittel, Knifflig) */
 .stufe{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:99px;font-size:12px;letter-spacing:0;text-transform:none;vertical-align:1px;background:#EEF2F7;color:#3B4252}
 .stufe.s1{background:#DFF5E7;color:#1E6B3F}.stufe.s2{background:#FFF3C4;color:#7A5B00}.stufe.s3{background:#FDE3E3;color:#9B2C2C}
+
+/* Lernverlauf im Elternbereich */
+.verlauf{margin:14px 0}.verlauf h3{margin:0 0 6px}
+.vtab{overflow-x:auto}.verlauf table{border-collapse:collapse;width:100%;font-size:14px}
+.verlauf th,.verlauf td{border-bottom:1px solid #E6DDCF;padding:6px 5px;text-align:left;white-space:nowrap}
+.verlauf td:first-child{white-space:normal}
+.verlauf .auf{color:#2E9E5B}.verlauf .ab{color:#D94848}
+.verlauf ul{font-size:14px;padding-left:18px}
+.mod .s small{font-size:11.5px;letter-spacing:0;opacity:.75}

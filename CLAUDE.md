@@ -25,7 +25,15 @@ Statische Seite, **kein Build-Schritt, keine Abhängigkeiten**.
 - Fortschritt (Sterne, beste Sterne je Übung, falsch gelöste Aufgaben, Diktat-Modus, gewählte Welt) in `localStorage` mit Präfix `vs_`, alle Zugriffe in try/catch. Keine Datenbank, keine Kosten. `navigator.storage.persist()` wird angefragt.
 - **Sicherungscode** (Elternbereich): `VS1-` + Base64(JSON). Damit lässt sich der Stand sichern oder auf ein anderes Gerät übertragen.
 - **Welten** (Designs): `eule` (Standard), `monster` (Monster-Trainer), `weltraum` (Sternen-Akademie), `fussball` (Grün-Weiß). Definiert in `WELTEN` in `app.js` (Maskottchen-SVG, Texte, Ränge, Sammelbilder, Fachfarben), Aussehen über `[data-welt=…]` in `app.css`. Bewusst **ohne** geschützte Namen, Figuren, Logos oder Vereinswappen (Pokémon, Star Wars, Werder Bremen). Bitte so lassen, die Seite ist öffentlich erreichbar.
-- Falsch gelöste Aufgaben werden über `themaId/uebungId/hash(Aufgabe)` gemerkt. Aufgaben dürfen also beliebig eingefügt, verschoben oder gelöscht werden.
+- Falsch gelöste Aufgaben werden über `themaId/uebungId/hash(Aufgabe ohne stufe, tipp, frage, druckfrage)` gemerkt. Ältere Schlüssel (volles JSON, JSON ohne `stufe`) werden weiter erkannt. Unbekannte Einträge bleiben gespeichert, sie werden nie automatisch gelöscht.
+- **Lernverlauf** (`vs_log`): Jede fertige Runde wird mit Datum, Übung, Punkten und Sternen angehängt (max. 3000 Einträge), sichtbar im Elternbereich unter „📈 Lernverlauf“ und als „N× geübt“ auf den Übungs-Kacheln. Steckt auch im Sicherungscode (`l`).
+
+## Fortschritt nie verlieren (wichtig!)
+Valentins Stand darf durch ein Update **nicht** verloren gehen oder überschrieben werden:
+- `id` von Themen und Übungen **nie ändern** (daran hängen beste Sterne und Lernverlauf).
+- Aufgaben **nicht löschen oder ersetzen**, sondern **ergänzen**. Eine Aufgabe überarbeiten = neue Aufgabe anhängen, die alte bleibt stehen.
+- Erlaubt ohne Fortschrittsverlust: `stufe`, `tipp`, `frage`, `druckfrage` nachträglich setzen oder ändern.
+- Gespeicherte Daten (`vs_*`) nie beim Laden bereinigen oder umformatieren. Neue Felder nur ergänzen, alte weiter lesen können.
 - `noindex` als Meta-Tag und als Header (`vercel.json`). Die Seite soll nicht in Suchmaschinen auftauchen.
 
 ## Neues Thema anlegen (häufigste Aufgabe)

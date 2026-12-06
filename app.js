@@ -9,12 +9,13 @@ window.addEventListener('error',e=>{if(e&&e.filename&&/\/inhalte\//.test(e.filen
 
 /* ============ Speicher (nur in diesem Browser) ============ */
 const PFX='vs_';
+const UMAP={};
 const store={
   get(k,d){try{const v=localStorage.getItem(PFX+k);return v===null?d:JSON.parse(v)}catch(e){return d}},
   set(k,v){try{localStorage.setItem(PFX+k,JSON.stringify(v))}catch(e){}}
 };
-const S={stars:store.get('stars',0),best:store.get('best',{}),wrong:store.get('wrong',[]),paper:store.get('paper',false),welt:store.get('welt','eule')};
-function save(){store.set('stars',S.stars);store.set('best',S.best);store.set('wrong',S.wrong);store.set('paper',S.paper);store.set('welt',S.welt)}
+const S={stars:store.get('stars',0),best:store.get('best',{}),wrong:store.get('wrong',[]),paper:store.get('paper',false),welt:store.get('welt','eule'),log:store.get('log',[])};
+function save(){store.set('stars',S.stars);store.set('best',S.best);store.set('wrong',S.wrong);store.set('paper',S.paper);store.set('welt',S.welt);store.set('log',S.log)}
 
 /* ============ Helfer ============ */
 const app=document.getElementById('app');
@@ -46,6 +47,9 @@ function stufenMix(us,n){
   });
   return out;
 }
+function ohne(a,felder){const o={};Object.keys(a).forEach(k=>{if(!felder.includes(k))o[k]=a[k]});return JSON.stringify(o)}
+/* Übe-Aufgaben, die es im aktuellen Stand gibt. Unbekannte Einträge bleiben gespeichert (nichts geht bei Updates verloren). */
+function wrongAktiv(){const seen=new Set();return S.wrong.map(k=>KEYMAP[k]).filter(a=>a&&!seen.has(a)&&seen.add(a))}
 function hash(s){let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return (h>>>0).toString(36)}
 function rng(seed){let a=seed>>>0;return function(){a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296}}
 function noAuto(inp){inp.setAttribute('autocapitalize','off');inp.setAttribute('autocomplete','off');inp.setAttribute('autocorrect','off');inp.setAttribute('spellcheck','false')}
@@ -153,22 +157,23 @@ function vorbereiten(){
     th.uebungen=th.uebungen.filter(u=>u&&u.id&&Array.isArray(u.aufgaben));
     th.uebungen.forEach((u,ui)=>{
       Object.defineProperty(u,'_th',{value:th});
-      u._key=th.id+'/'+u.id;
+      u._key=th.id+'/'+u.id;UMAP[u._key]=u;
       u.aufgaben=u.aufgaben.filter(a=>{
         if(a&&RENDER[a.t]&&DRUCK[a.t])return true;
         FEHLER.push(u._key+': unbekannter Aufgabentyp "'+(a&&a.t)+'"');return false;
       });
       u.aufgaben.forEach(a=>{
-        const key=u._key+'/'+hash(JSON.stringify(a));
+        /* Fortschritt bleibt bei Updates erhalten: Der Schlüssel hängt nicht an Stufe, Tipp oder Auftrag.
+           Ältere Schlüssel (vor den Stufen) zeigen weiter auf dieselbe Aufgabe. */
+        const key=u._key+'/'+hash(ohne(a,['stufe','tipp','frage','druckfrage']));
         Object.defineProperty(a,'_u',{value:u});Object.defineProperty(a,'_key',{value:key});
-        KEYMAP[key]=a;
+        KEYMAP[key]=a;KEYMAP[u._key+'/'+hash(JSON.stringify(a))]=a;KEYMAP[u._key+'/'+hash(ohne(a,['stufe']))]=a;
       });
       if(!u.farbe)u.farbe=PASTELL[ui%PASTELL.length];
     });
     th.uebungen=th.uebungen.filter(u=>u.aufgaben.length);
     TH[th.id]=th;
   });
-  S.wrong=S.wrong.filter(k=>KEYMAP[k]);save();
 }
 function themenVon(fid,archiv){
   return Object.values(TH).filter(t=>t.fach===fid&&(!!t.archiv===!!archiv)).sort((a,b)=>String(b.datum||'').localeCompare(String(a.datum||'')));
@@ -232,9 +237,10 @@ function seiteStart(){
     bunt.innerHTML='<span class="em">🎲</span><span><span class="t">Bunte Runde</span><span class="d">Von allen Fächern etwas</span></span>';
     bunt.onclick=()=>startRound({art:'bunt'});app.appendChild(bunt);
   }
-  if(S.wrong.length){
+  const nW=wrongAktiv().length;
+  if(nW){
     const rep=el('button','wide wdh');
-    rep.innerHTML='<span class="em">🔁</span><span><span class="t">Meine Übe-Aufgaben ('+S.wrong.length+')</span><span class="d">Aufgaben, die noch nicht geklappt haben</span></span>';
+    rep.innerHTML='<span class="em">🔁</span><span><span class="t">Meine Übe-Aufgaben ('+nW+')</span><span class="d">Aufgaben, die noch nicht geklappt haben</span></span>';
     rep.onclick=()=>startRound({art:'wdh'});app.appendChild(rep);
   }
   const wb=el('button','wide weltwahl');
@@ -258,11 +264,36 @@ function seiteStart(){
    '<li>Die neuen Themen richten sich nach dem <b>Fachlehrplan Grundschule Sachsen-Anhalt</b> (Stand 01.08.2026, Schuljahrgänge 3/4).</li></ul>'+
    speicherInfo()+
    (FEHLER.length?'<p class="err"><b>Hinweis zu den Inhalten:</b><br>'+FEHLER.map(esc).join('<br>')+'</p>':'');
+  p.appendChild(verlaufBereich());
   p.appendChild(sicherungsBereich());
   const reset=el('button','linkbtn','Fortschritt zurücksetzen');
-  reset.onclick=()=>{if(reset.dataset.c){S.stars=0;S.best={};S.wrong=[];save();render()}else{reset.dataset.c=1;reset.textContent='Wirklich alles zurücksetzen? Nochmal tippen'}};
+  reset.onclick=()=>{if(reset.dataset.c){S.stars=0;S.best={};S.wrong=[];S.log=[];save();render()}else{reset.dataset.c=1;reset.textContent='Wirklich alles zurücksetzen? Nochmal tippen'}};
   p.appendChild(reset);
   app.appendChild(p);
+}
+
+/* ============ Lernverlauf ============ */
+function geuebt(k){return S.log.filter(x=>x.k===k).length}
+function verlaufName(k){
+  if(UMAP[k])return UMAP[k]._th.titel+' · '+UMAP[k].titel;
+  if(/^mix:/.test(k))return (TH[k.slice(4)]?TH[k.slice(4)].titel:'Thema')+' · Gemischte Runde';
+  return {bunt:'Bunte Runde',wdh:'Übe-Aufgaben'}[k]||'Ältere Übung';
+}
+function verlaufBereich(){
+  const box=el('div','verlauf');
+  box.innerHTML='<h3>📈 Lernverlauf</h3>';
+  if(!S.log.length){box.innerHTML+='<p>Noch keine Runden gespielt. Jede fertige Runde wird hier mit Datum und Ergebnis festgehalten.</p>';return box}
+  const pct=x=>Math.round(x.p/x.n*100);
+  const g={};S.log.forEach(x=>{(g[x.k]=g[x.k]||[]).push(x)});
+  const zeilen=Object.entries(g).sort((a,b)=>String(b[1][b[1].length-1].t).localeCompare(String(a[1][a[1].length-1].t))).map(([k,xs])=>{
+    const a=pct(xs[0]),z=pct(xs[xs.length-1]),best=Math.max(...xs.map(pct));
+    const pfeil=xs.length<2?'':z>a?' <span class="auf">▲</span>':z<a?' <span class="ab">▼</span>':' ➜';
+    return '<tr><td>'+esc(verlaufName(k))+'</td><td>'+xs.length+'×</td><td>'+a+' %</td><td>'+z+' %'+pfeil+'</td><td>'+best+' %</td></tr>';
+  }).join('');
+  box.innerHTML+='<p>Jede Runde wird gespeichert, nichts wird überschrieben. „Erste“ und „Letzte“ zeigen, wie sich die Ergebnisse entwickelt haben.</p>'+
+    '<div class="vtab"><table><tr><th>Übung</th><th>Runden</th><th>Erste</th><th>Letzte</th><th>Beste</th></tr>'+zeilen+'</table></div>'+
+    '<details><summary>Letzte Runden</summary><ul>'+S.log.slice(-15).reverse().map(x=>'<li>'+esc(x.t)+' · '+esc(verlaufName(x.k))+': '+String(x.p).replace('.',',')+' von '+x.n+' '+'⭐'.repeat(x.s)+'</li>').join('')+'</ul></details>';
+  return box;
 }
 
 /* ============ Welt wählen ============ */
@@ -290,7 +321,7 @@ function speicherInfo(){
     :'<p class="err">⚠️ Dieser Browser erlaubt gerade kein Speichern. Auf dem Kinder-Tablet im Eltern-Dashboard bei „Fire Tablet Webbrowser“ die Option <b>„Cookies aktivieren“</b> einschalten.</p>';
 }
 function sicherungsCode(){
-  const d={v:1,s:S.stars,b:S.best,w:S.wrong,p:S.paper,welt:S.welt,t:new Date().toISOString().slice(0,10)};
+  const d={v:1,s:S.stars,b:S.best,w:S.wrong,p:S.paper,welt:S.welt,l:S.log,t:new Date().toISOString().slice(0,10)};
   return 'VS1-'+btoa(unescape(encodeURIComponent(JSON.stringify(d))));
 }
 function sicherungLaden(code){
@@ -298,7 +329,7 @@ function sicherungLaden(code){
   if(!/^VS1-/.test(c))throw new Error('Das ist kein Sicherungscode.');
   const d=JSON.parse(decodeURIComponent(escape(atob(c.slice(4)))));
   if(typeof d.s!=='number'||typeof d.b!=='object'||!Array.isArray(d.w))throw new Error('Der Code ist beschädigt.');
-  S.stars=d.s;S.best=d.b;S.wrong=d.w.filter(k=>KEYMAP[k]);S.paper=!!d.p;if(WELTEN[d.welt])S.welt=d.welt;save();weltAnwenden();
+  S.stars=d.s;S.best=d.b;S.wrong=d.w.slice();S.paper=!!d.p;if(Array.isArray(d.l)){const vor=new Set(S.log.map(x=>JSON.stringify(x)));d.l.forEach(x=>{if(!vor.has(JSON.stringify(x)))S.log.push(x)});S.log.sort((a,b)=>String(a.t).localeCompare(String(b.t)))}if(WELTEN[d.welt])S.welt=d.welt;save();weltAnwenden();
 }
 function sicherungsBereich(){
   const box=el('div','sicherung');
@@ -364,7 +395,7 @@ function seiteThema(th){
   const g=el('div','grid');
   th.uebungen.forEach(u=>{
     const b=el('button','mod');b.style.background=u.farbe;
-    b.innerHTML='<span class="em">'+(u.emoji||'✏️')+'</span><span class="t">'+esc(u.titel)+'</span>'+(u.beschreibung?'<span class="d">'+esc(u.beschreibung)+'</span>':'')+'<span class="s">'+starStr(S.best[u._key]||0)+'</span>';
+    b.innerHTML='<span class="em">'+(u.emoji||'✏️')+'</span><span class="t">'+esc(u.titel)+'</span>'+(u.beschreibung?'<span class="d">'+esc(u.beschreibung)+'</span>':'')+'<span class="s">'+starStr(S.best[u._key]||0)+(geuebt(u._key)?' <small>'+geuebt(u._key)+'× geübt</small>':'')+'</span>';
     b.onclick=()=>startRound({art:'uebung',u});g.appendChild(b);
   });
   app.appendChild(g);
@@ -387,9 +418,9 @@ function startRound(spec){
     const chosen=new Set();
     for(let i=0;i<40&&list.length<8;i++){const u=us[Math.floor(Math.random()*us.length)];const a=u.aufgaben[Math.floor(Math.random()*u.aufgaben.length)];if(!chosen.has(a)){chosen.add(a);list.push(a)}}
   }else if(spec.art==='wdh'){
-    list=pick(S.wrong,10).map(k=>KEYMAP[k]).filter(Boolean);
+    list=pick(wrongAktiv(),10);
   }
-  if(!list.length){S.wrong=S.wrong.filter(k=>KEYMAP[k]);save();return go('#/')}
+  if(!list.length)return go('#/');
   R={spec,list,i:0,points:0,done:false};
   go('#/runde');
 }
@@ -432,8 +463,8 @@ function showItem(){
       const cb=body.querySelector('.checkbtn');if(cb)cb.remove();
       R.points+=ok?(ctx.attempt===0?1:0.5):0;
       const key=item._key;
-      if(ok&&ctx.attempt===0){S.wrong=S.wrong.filter(k=>k!==key)}
-      else if(!S.wrong.includes(key)){S.wrong.push(key)}
+      if(ok&&ctx.attempt===0){S.wrong=S.wrong.filter(k=>KEYMAP[k]!==item)}
+      else if(!S.wrong.some(k=>KEYMAP[k]===item)){S.wrong.push(key)}
       save();
       if(document.activeElement)document.activeElement.blur();
       fb.innerHTML='';
@@ -459,6 +490,10 @@ function endRound(){
   const vorher=Math.floor(S.stars/PRO_STICKER);
   S.stars+=stars;
   if(R.spec.art==='uebung'){const k=R.spec.u._key;S.best[k]=Math.max(S.best[k]||0,stars)}
+  const jetzt=new Date(),zz=n=>String(n).padStart(2,'0');
+  S.log.push({t:jetzt.getFullYear()+'-'+zz(jetzt.getMonth()+1)+'-'+zz(jetzt.getDate())+' '+zz(jetzt.getHours())+':'+zz(jetzt.getMinutes()),
+    k:R.spec.art==='uebung'?R.spec.u._key:R.spec.art==='mix'?'mix:'+R.spec.th.id:R.spec.art,p:Math.round(R.points*10)/10,n:R.list.length,s:stars});
+  if(S.log.length>3000)S.log=S.log.slice(-3000);
   save();
   const nachher=Math.floor(S.stars/PRO_STICKER);
   R.done=true;R.result={stars,pts:Math.round(R.points*10)/10,sticker:(nachher>vorher&&nachher<=welt().sticker.length)?nachher-1:null};
@@ -472,7 +507,7 @@ function zeigeEnde(){
   const w=welt();const msg=w.ende[3-stars].replace('{n}',K.kind?', '+esc(K.kind):'');
   c.innerHTML='<div class="big">'+starStr(stars)+'</div><h2>'+msg+'</h2><p>'+String(pts).replace('.',',')+' von '+R.list.length+' Punkten</p>'+
     (sticker!==null&&sticker!==undefined?'<div class="neuer"><span>'+w.sticker[sticker]+'</span>'+esc(w.stickerNeu)+'</div>':'')+
-    (S.wrong.length?'<p>🔁 '+S.wrong.length+' Aufgabe'+(S.wrong.length>1?'n':'')+' zum Üben gemerkt.</p>':'');
+    (wrongAktiv().length?'<p>🔁 '+wrongAktiv().length+' Aufgabe'+(wrongAktiv().length>1?'n':'')+' zum Üben gemerkt.</p>':'');
   const row=el('div','btnrow');row.style.justifyContent='center';
   const again=el('button','btn','Nochmal');again.onclick=()=>startRound(R.spec);
   const h=el('button','btn sec','Zur Übersicht');h.onclick=zurueck;

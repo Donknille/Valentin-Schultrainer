@@ -14,8 +14,8 @@ const store={
   get(k,d){try{const v=localStorage.getItem(PFX+k);return v===null?d:JSON.parse(v)}catch(e){return d}},
   set(k,v){try{localStorage.setItem(PFX+k,JSON.stringify(v))}catch(e){}}
 };
-const S={stars:store.get('stars',0),best:store.get('best',{}),wrong:store.get('wrong',[]),paper:store.get('paper',false),welt:store.get('welt','eule'),log:store.get('log',[])};
-function save(){store.set('stars',S.stars);store.set('best',S.best);store.set('wrong',S.wrong);store.set('paper',S.paper);store.set('welt',S.welt);store.set('log',S.log)}
+const S={stars:store.get('stars',0),best:store.get('best',{}),wrong:store.get('wrong',[]),paper:store.get('paper',false),welt:store.get('welt','eule'),log:store.get('log',[]),plan:store.get('lernplan')||{fokus:'',fokusSeit:0,review:{}}};
+function save(){store.set('stars',S.stars);store.set('best',S.best);store.set('wrong',S.wrong);store.set('paper',S.paper);store.set('welt',S.welt);store.set('log',S.log);store.set('lernplan',S.plan)}
 
 /* ============ Helfer ============ */
 const app=document.getElementById('app');
@@ -212,6 +212,114 @@ function render(){
   window.scrollTo(0,0);
 }
 
+/* ============ Heute üben und Lernempfehlungen ============ */
+function lernDatum(plus=0,datum=new Date()){
+  const d=new Date(datum.getTime());d.setDate(d.getDate()+plus);
+  return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+}
+function aktiveUebungen(){
+  return Object.values(UMAP).filter(u=>!u._th.archiv&&u.aufgaben.length);
+}
+function lernplanImport(p){
+  if(!p||typeof p!=='object')return;
+  if(typeof p.fokus==='string'&&Number.isFinite(p.fokusSeit)&&p.fokusSeit>(S.plan.fokusSeit||0)){
+    S.plan.fokus=p.fokus;S.plan.fokusSeit=p.fokusSeit;
+  }
+  for(const [k,v] of Object.entries(p.review||{})){
+    if(!UMAP[k]||!v||!Number.isFinite(v.geaendert)||typeof v.ziel!=='string')continue;
+    if(v.geaendert>(S.plan.review[k]?.geaendert||0))S.plan.review[k]=v;
+  }
+}
+function faelligeWiederholungen(tag=lernDatum()){
+  const ergebnis=new Set();
+  for(const [k,v] of Object.entries(S.plan.review)){
+    if(UMAP[k]&&!UMAP[k]._th.archiv&&v.ziel&&v.ziel<=tag)ergebnis.add(k);
+  }
+  return ergebnis;
+}
+function schwierigeAufgabe(item){
+  S.plan.review[item._u._key]={ziel:lernDatum(1),stufe:0,aufgabe:item._key,geaendert:Date.now()};
+}
+function wiederholungAbschliessen(r){
+  for(const k of r.faellig){
+    const statistik=r.treffer[k],eintrag=S.plan.review[k];
+    if(!statistik||statistik.richtig!==statistik.gesamt||!eintrag)continue;
+    const stufe=eintrag.stufe+1,abstand=[0,3,7][stufe];
+    S.plan.review[k]={...eintrag,ziel:abstand?lernDatum(abstand):'',stufe,geaendert:Date.now()};
+  }
+}
+function lernwerte(){
+  // Maximal drei Runden pro Übung; bei gemischten Runden zählen nur ihre eigenen Aufgaben.
+  const ergebnis=new Map();
+  for(let i=S.log.length-1;i>=0;i--){
+    const r=S.log[i];
+    const werte=r.lernk||(UMAP[r.k]?{[r.k]:{richtig:r.p,gesamt:r.n}}:{});
+    for(const [k,v] of Object.entries(werte)){
+      if(!UMAP[k]||UMAP[k]._th.archiv||!v.gesamt)continue;
+      const x=ergebnis.get(k)||{richtig:0,gesamt:0,runden:0};
+      if(x.runden>=3)continue;
+      x.richtig+=v.richtig;x.gesamt+=v.gesamt;x.runden++;ergebnis.set(k,x);
+    }
+  }
+  return ergebnis;
+}
+function heuteVorschlag(tag=lernDatum()){
+  const alle=aktiveUebungen();
+  if(!alle.length)return null;
+  const faellig=faelligeWiederholungen(tag),werte=lernwerte();
+  const rang=(a,b)=>(faellig.has(b._key)?1:0)-(faellig.has(a._key)?1:0)||
+    (werte.has(a._key)?werte.get(a._key).richtig/werte.get(a._key).gesamt:1)-
+    (werte.has(b._key)?werte.get(b._key).richtig/werte.get(b._key).gesamt:1)||
+    hash(tag+a._key).localeCompare(hash(tag+b._key));
+  const fokus=alle.filter(u=>u._th.id===S.plan.fokus);
+  const u=(fokus.length?fokus:alle).sort(rang)[0];
+  return {u,faellig:faellig.has(u._key)};
+}
+function heuteAufgaben(u){
+  const n=Math.min(5,u.aufgaben.length),eintrag=S.plan.review[u._key];
+  if(!eintrag||!eintrag.ziel||eintrag.ziel>lernDatum())return stufenAuswahl(u.aufgaben,n);
+  const alte=KEYMAP[eintrag.aufgabe];
+  const alternativen=u.aufgaben.filter(a=>a._key!==eintrag.aufgabe);
+  const passend=alte?alternativen.filter(a=>a.t===alte.t&&stufeVon(a)===stufeVon(alte)):[];
+  const auswahl=passend.length?passend:alternativen;
+  const probe=pick(auswahl,1)[0]||u.aufgaben[0];
+  const rest=alternativen.filter(a=>a._key!==probe._key);
+  if(alte&&probe._key!==alte._key&&rest.length<n-1)rest.push(alte);
+  return [probe,...(n>1?stufenAuswahl(rest,n-1):[])].slice(0,n);
+}
+function heuteKnopf(){
+  const v=heuteVorschlag();if(!v)return null;
+  const b=el('button','wide heute');
+  b.innerHTML='<span class="em">🎯</span><span><span class="t">Heute üben</span><span class="d">'+
+    Math.min(5,v.u.aufgaben.length)+' Aufgaben: '+esc(v.u.titel)+(v.faellig?' · Wiederholung':'')+'</span></span>';
+  b.onclick=()=>startRound({art:'uebung',u:v.u,heute:true});
+  return b;
+}
+function elternLernplan(){
+  const box=el('section','lernplan');
+  box.appendChild(el('h3','','🎯 Nächste Übung'));
+  const v=heuteVorschlag();
+  if(v)box.appendChild(el('p','', 'Vorschlag: <b>'+esc(v.u.titel)+'</b>'+(v.faellig?' · Wiederholung ist fällig.':'.')));
+  const daten=Array.from(lernwerte()).filter(([,v])=>v.gesamt>=3).sort((a,b)=>a[1].richtig/a[1].gesamt-b[1].richtig/b[1].gesamt);
+  const ueben=daten.find(([,v])=>v.richtig/v.gesamt<0.7);
+  const klappt=daten.slice().reverse().find(([,v])=>v.richtig/v.gesamt>=0.85);
+  if(ueben)box.appendChild(el('p','','Noch üben: <b>'+esc(UMAP[ueben[0]].titel)+'</b>.'));
+  if(klappt)box.appendChild(el('p','','Klappt in den letzten Runden: <b>'+esc(UMAP[klappt[0]].titel)+'</b>.'));
+  if(!daten.length)box.appendChild(el('p','tipp','Nach ein paar Aufgaben siehst du hier, was schon klappt und was noch Übung braucht.'));
+  const label=el('label','','Thema für „Heute üben“');
+  const select=el('select');select.setAttribute('aria-label','Thema für Heute üben');
+  select.appendChild(el('option','','Automatisch auswählen'));select.options[0].value='';
+  for(const th of Object.values(TH).filter(t=>!t.archiv&&t.uebungen.length)){
+    const o=el('option','',esc(FACH[th.fach].titel+' · '+th.titel));o.value=th.id;select.appendChild(o);
+  }
+  select.value=Array.from(select.options).some(o=>o.value===S.plan.fokus)?S.plan.fokus:'';
+  select.onchange=()=>{
+    S.plan.fokus=select.value;S.plan.fokusSeit=Date.now();save();render();
+    const p=app.querySelector('.parents');if(p){p.open=true;const next=p.querySelector('.lernplan select');if(next)next.focus();}
+  };
+  label.appendChild(select);box.appendChild(label);return box;
+}
+
 /* ============ Startseite ============ */
 function seiteStart(){
   setFarbe(null);kopf(K.appTitel,null);
@@ -220,6 +328,7 @@ function seiteStart(){
   h.innerHTML=maskottchen()+'<div class="bubble"><b>Hallo'+(K.kind?' '+esc(K.kind):'')+'! 👋</b>'+w.gruss[Math.floor(Math.random()*w.gruss.length)]+
     '<span class="rang">🏅 '+esc(rg.name)+' · Stufe '+rg.stufe+(rg.naechster?' · nächste Stufe bei '+rg.naechster+' ⭐':'')+'</span></div>';
   app.appendChild(h);
+  const heute=heuteKnopf();if(heute)app.appendChild(heute);
 
   const g=el('div','faecher');
   K.faecher.forEach(f0=>{
@@ -264,10 +373,11 @@ function seiteStart(){
    '<li>Die neuen Themen richten sich nach dem <b>Fachlehrplan Grundschule Sachsen-Anhalt</b> (Stand 01.08.2026, Schuljahrgänge 3/4).</li></ul>'+
    speicherInfo()+
    (FEHLER.length?'<p class="err"><b>Hinweis zu den Inhalten:</b><br>'+FEHLER.map(esc).join('<br>')+'</p>':'');
+  p.insertBefore(elternLernplan(),p.firstChild.nextSibling);
   p.appendChild(verlaufBereich());
   p.appendChild(sicherungsBereich());
   const reset=el('button','linkbtn','Fortschritt zurücksetzen');
-  reset.onclick=()=>{if(reset.dataset.c){S.stars=0;S.best={};S.wrong=[];S.log=[];save();render()}else{reset.dataset.c=1;reset.textContent='Wirklich alles zurücksetzen? Nochmal tippen'}};
+  reset.onclick=()=>{if(reset.dataset.c){S.stars=0;S.best={};S.wrong=[];S.log=[];S.plan={fokus:'',fokusSeit:Date.now(),review:{}};save();render()}else{reset.dataset.c=1;reset.textContent='Wirklich alles zurücksetzen? Nochmal tippen'}};
   p.appendChild(reset);
   app.appendChild(p);
 }
@@ -357,7 +467,7 @@ function neueLernrundenId(){
   return Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 }
 function sicherungsCode(){
-  const d={v:1,s:S.stars,b:S.best,w:S.wrong,p:S.paper,welt:S.welt,l:S.log,t:new Date().toISOString().slice(0,10)};
+  const d={v:1,s:S.stars,b:S.best,w:S.wrong,p:S.paper,welt:S.welt,l:S.log,lp:S.plan,t:new Date().toISOString().slice(0,10)};
   return 'VS1-'+btoa(unescape(encodeURIComponent(JSON.stringify(d))));
 }
 function sicherungLaden(code){
@@ -365,7 +475,7 @@ function sicherungLaden(code){
   if(!/^VS1-/.test(c))throw new Error('Das ist kein Sicherungscode.');
   const d=JSON.parse(decodeURIComponent(escape(atob(c.slice(4)))));
   if(typeof d.s!=='number'||typeof d.b!=='object'||!Array.isArray(d.w))throw new Error('Der Code ist beschädigt.');
-  S.stars=d.s;S.best=d.b;S.wrong=d.w.slice();S.paper=!!d.p;if(Array.isArray(d.l))S.log=lernrundenZusammenfuehren(S.log,d.l);if(WELTEN[d.welt])S.welt=d.welt;save();weltAnwenden();
+  S.stars=d.s;S.best=d.b;S.wrong=d.w.slice();S.paper=!!d.p;if(Array.isArray(d.l))S.log=lernrundenZusammenfuehren(S.log,d.l);if(d.lp)lernplanImport(d.lp);if(WELTEN[d.welt])S.welt=d.welt;save();weltAnwenden();
 }
 function sicherungsBereich(){
   const box=el('div','sicherung');
@@ -441,7 +551,7 @@ function seiteThema(th){
 let R=null;
 function startRound(spec){
   let list=[];
-  if(spec.art==='uebung'){list=stufenAuswahl(spec.u.aufgaben,spec.u.runde||8)}
+  if(spec.art==='uebung'){list=spec.heute?heuteAufgaben(spec.u):stufenAuswahl(spec.u.aufgaben,spec.u.runde||8)}
   else if(spec.art==='mix'){
     if(spec.th.uebungen.some(u=>hatStufen(u.aufgaben)))list=stufenMix(spec.th.uebungen,10);
     else{
@@ -457,11 +567,12 @@ function startRound(spec){
     list=pick(wrongAktiv(),10);
   }
   if(!list.length)return go('#/');
-  R={spec,list,i:0,points:0,done:false};
+  R={spec,list,i:0,points:0,done:false,treffer:{},faellig:faelligeWiederholungen()};
   go('#/runde');
 }
 function rundeTitel(){
   const s=R.spec;
+  if(s.heute)return 'Heute üben';
   if(s.art==='mix')return 'Gemischte Runde';
   if(s.art==='bunt')return 'Bunte Runde';
   if(s.art==='wdh')return 'Übe-Aufgaben';
@@ -499,6 +610,9 @@ function showItem(){
       const cb=body.querySelector('.checkbtn');if(cb)cb.remove();
       R.points+=ok?(ctx.attempt===0?1:0.5):0;
       const key=item._key;
+      const direkt=ok&&ctx.attempt===0,kurs=item._u._key;
+      const werte=R.treffer[kurs]||(R.treffer[kurs]={richtig:0,gesamt:0});werte.gesamt++;
+      if(direkt)werte.richtig++;else schwierigeAufgabe(item);
       if(ok&&ctx.attempt===0){S.wrong=S.wrong.filter(k=>KEYMAP[k]!==item)}
       else if(!S.wrong.some(k=>KEYMAP[k]===item)){S.wrong.push(key)}
       save();
@@ -521,6 +635,7 @@ function showItem(){
 }
 function next(){R.i++;if(R.i<R.list.length)showItem();else endRound()}
 function endRound(){
+  wiederholungAbschliessen(R);
   const ratio=R.points/R.list.length;
   const stars=ratio>=0.9?3:ratio>=0.65?2:ratio>=0.35?1:0;
   const vorher=Math.floor(S.stars/PRO_STICKER);
@@ -528,7 +643,7 @@ function endRound(){
   if(R.spec.art==='uebung'){const k=R.spec.u._key;S.best[k]=Math.max(S.best[k]||0,stars)}
   const jetzt=new Date(),zz=n=>String(n).padStart(2,'0');
   S.log.push({id:neueLernrundenId(),t:jetzt.getFullYear()+'-'+zz(jetzt.getMonth()+1)+'-'+zz(jetzt.getDate())+' '+zz(jetzt.getHours())+':'+zz(jetzt.getMinutes()),
-    k:R.spec.art==='uebung'?R.spec.u._key:R.spec.art==='mix'?'mix:'+R.spec.th.id:R.spec.art,p:Math.round(R.points*10)/10,n:R.list.length,s:stars});
+    k:R.spec.art==='uebung'?R.spec.u._key:R.spec.art==='mix'?'mix:'+R.spec.th.id:R.spec.art,p:Math.round(R.points*10)/10,n:R.list.length,s:stars,lernk:R.treffer});
   if(S.log.length>3000)S.log=S.log.slice(-3000);
   save();
   const nachher=Math.floor(S.stars/PRO_STICKER);
@@ -545,8 +660,8 @@ function zeigeEnde(){
     (sticker!==null&&sticker!==undefined?'<div class="neuer"><span>'+w.sticker[sticker]+'</span>'+esc(w.stickerNeu)+'</div>':'')+
     (wrongAktiv().length?'<p>🔁 '+wrongAktiv().length+' Aufgabe'+(wrongAktiv().length>1?'n':'')+' zum Üben gemerkt.</p>':'');
   const row=el('div','btnrow');row.style.justifyContent='center';
-  const again=el('button','btn','Nochmal');again.onclick=()=>startRound(R.spec);
-  const h=el('button','btn sec','Zur Übersicht');h.onclick=zurueck;
+  const again=el('button','btn',R.spec.heute?'Noch einmal üben':'Nochmal');again.onclick=()=>startRound(R.spec.heute?{art:'uebung',u:R.spec.u}:R.spec);
+  const h=el('button','btn sec','Zur Übersicht');h.onclick=()=>R.spec.heute?go('#/'):zurueck();
   row.append(again,h);c.appendChild(row);app.appendChild(c);
   window.scrollTo(0,0);
 }

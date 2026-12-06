@@ -28,6 +28,7 @@ window.KATALOG = {
     "mathe/rechnen-bis-1000.js",
     "mathe/groessen.js",
     "mathe/geometrie.js",
+    "mathe/klausur.js",
     "sachkunde/igel.js",
     "musik/instrumente.js",
     "musik/noten.js"

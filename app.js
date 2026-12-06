@@ -320,6 +320,42 @@ function speicherInfo(){
   return speicherOK?'<p>✅ Sterne, Sammlung und Übe-Aufgaben werden <b>auf diesem Gerät</b> gespeichert, ohne Konto und ohne Kosten. Mit dem Sicherungscode unten kannst du den Stand sichern oder auf ein anderes Gerät übertragen.</p>'
     :'<p class="err">⚠️ Dieser Browser erlaubt gerade kein Speichern. Auf dem Kinder-Tablet im Eltern-Dashboard bei „Fire Tablet Webbrowser“ die Option <b>„Cookies aktivieren“</b> einschalten.</p>';
 }
+function lernrundenZusammenfuehren(lokal,backup){
+  const rundenschluessel=x=>JSON.stringify([x.t,x.k,x.p,x.n,x.s]);
+  const hatId=x=>typeof x.id==='string'&&x.id.length>0;
+  const ids=new Set(),altLokal=new Map(),altBackup=new Map(),runden=[];
+  for(const x of lokal){
+    if(hatId(x)){
+      if(ids.has(x.id))continue;
+      ids.add(x.id);
+    }else{
+      const k=rundenschluessel(x);
+      altLokal.set(k,(altLokal.get(k)||0)+1);
+    }
+    runden.push(x);
+  }
+  for(const x of backup){
+    if(hatId(x)){
+      if(ids.has(x.id))continue;
+      ids.add(x.id);
+    }else{
+      // Alte Sicherungen haben keine IDs. Gleiche Einträge können echte Wiederholungen sein.
+      const k=rundenschluessel(x),anzahl=(altBackup.get(k)||0)+1;
+      altBackup.set(k,anzahl);
+      if(anzahl<=(altLokal.get(k)||0))continue;
+    }
+    runden.push(x);
+  }
+  return runden.sort((a,b)=>String(a.t).localeCompare(String(b.t)));
+}
+function neueLernrundenId(){
+  const quelle=globalThis.crypto;
+  if(quelle&&typeof quelle.randomUUID==='function')return quelle.randomUUID();
+  if(quelle&&typeof quelle.getRandomValues==='function'){
+    return Array.from(quelle.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+  }
+  return Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
+}
 function sicherungsCode(){
   const d={v:1,s:S.stars,b:S.best,w:S.wrong,p:S.paper,welt:S.welt,l:S.log,t:new Date().toISOString().slice(0,10)};
   return 'VS1-'+btoa(unescape(encodeURIComponent(JSON.stringify(d))));
@@ -329,7 +365,7 @@ function sicherungLaden(code){
   if(!/^VS1-/.test(c))throw new Error('Das ist kein Sicherungscode.');
   const d=JSON.parse(decodeURIComponent(escape(atob(c.slice(4)))));
   if(typeof d.s!=='number'||typeof d.b!=='object'||!Array.isArray(d.w))throw new Error('Der Code ist beschädigt.');
-  S.stars=d.s;S.best=d.b;S.wrong=d.w.slice();S.paper=!!d.p;if(Array.isArray(d.l)){const vor=new Set(S.log.map(x=>JSON.stringify(x)));d.l.forEach(x=>{if(!vor.has(JSON.stringify(x)))S.log.push(x)});S.log.sort((a,b)=>String(a.t).localeCompare(String(b.t)))}if(WELTEN[d.welt])S.welt=d.welt;save();weltAnwenden();
+  S.stars=d.s;S.best=d.b;S.wrong=d.w.slice();S.paper=!!d.p;if(Array.isArray(d.l))S.log=lernrundenZusammenfuehren(S.log,d.l);if(WELTEN[d.welt])S.welt=d.welt;save();weltAnwenden();
 }
 function sicherungsBereich(){
   const box=el('div','sicherung');
@@ -491,7 +527,7 @@ function endRound(){
   S.stars+=stars;
   if(R.spec.art==='uebung'){const k=R.spec.u._key;S.best[k]=Math.max(S.best[k]||0,stars)}
   const jetzt=new Date(),zz=n=>String(n).padStart(2,'0');
-  S.log.push({t:jetzt.getFullYear()+'-'+zz(jetzt.getMonth()+1)+'-'+zz(jetzt.getDate())+' '+zz(jetzt.getHours())+':'+zz(jetzt.getMinutes()),
+  S.log.push({id:neueLernrundenId(),t:jetzt.getFullYear()+'-'+zz(jetzt.getMonth()+1)+'-'+zz(jetzt.getDate())+' '+zz(jetzt.getHours())+':'+zz(jetzt.getMinutes()),
     k:R.spec.art==='uebung'?R.spec.u._key:R.spec.art==='mix'?'mix:'+R.spec.th.id:R.spec.art,p:Math.round(R.points*10)/10,n:R.list.length,s:stars});
   if(S.log.length>3000)S.log=S.log.slice(-3000);
   save();

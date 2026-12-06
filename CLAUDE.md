@@ -41,6 +41,7 @@ Inhaltliche Regeln:
 - Fachlich korrekt und passend für die 3. Klasse. Bei Unsicherheit eine Aufgabe lieber weglassen.
 - Prüfung ist bewusst **case-sensitive** (Groß/klein ist Lernziel). Eingabefelder haben `autocapitalize/autocorrect/spellcheck = off`, das muss so bleiben.
 - Bei `auswahl` ist die **erste** Option die richtige.
+- Neue Übungen mit **Stufen** anlegen (`"stufe": 1/2/3`, siehe `INHALTE.md`), damit Runden vom Leichten zum Kniffligen aufsteigen. Valentin soll gefordert werden: pro Übung auch echte Knobelaufgaben (Stufe 3).
 - Bei `gross` keine Wörter mit Bindestrich (z. B. „T-Shirt“).
 - Ein neues Fach: Eintrag in `faecher` in `inhalte/katalog.js` (id, titel, emoji, farbe, dunkel, hell). Sonst nichts ändern.
 

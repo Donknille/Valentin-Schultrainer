@@ -42,6 +42,8 @@ thema({
 
 Optional bei **jeder** Aufgabe: `"frage"` (eigener Auftrag), `"tipp"` (Hilfe nach einem Fehler), `"bild"` (ein Emoji, wird groß angezeigt), `"druckfrage"` (abweichender Auftrag nur auf dem Arbeitsblatt).
 
+**Stufen (empfohlen):** `"stufe": 1` (Einstieg), `2` (Mittel) oder `3` (Knifflig). Hat eine Übung Stufen, beginnt jede Runde und jedes Arbeitsblatt mit leichten Aufgaben und endet mit kniffligen (etwa 30 % Einstieg, 45 % Mittel, 25 % Knifflig). Orientierung an den Anforderungsbereichen der Bildungsstandards: 1 = Reproduzieren (Grundwissen, Routine), 2 = Zusammenhänge herstellen (mehrere Schritte, Übergänge, Lücken), 3 = Verallgemeinern und Reflektieren (Fehler finden, Überschlag, Sachaufgaben, Knobeln). Pro Stufe mindestens 4 Aufgaben anlegen.
+
 ## Die 9 Aufgabentypen
 
 | Typ | Wofür | Beispiel |

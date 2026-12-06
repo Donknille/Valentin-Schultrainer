@@ -24,6 +24,28 @@ function norm(s){return String(s).replace(/[’`´]/g,"'").replace(/\s+/g,' ').t
 function strip(s){return String(s).replace(/<[^>]*>/g,'')}
 function shuffle(a,rnd){rnd=rnd||Math.random;a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function pick(a,n,rnd){return shuffle(a,rnd).slice(0,n)}
+/* Stufen: 1 = Einstieg, 2 = Mittel, 3 = Knifflig (Aufgaben ohne Angabe zählen als Mittel).
+   Hat eine Übung Stufen, kommen in jeder Runde zuerst leichte, dann mittlere, am Ende knifflige Aufgaben. */
+const STUFE_NAME={1:'🟢 Einstieg',2:'🟡 Mittel',3:'🔴 Knifflig'};
+const stufeVon=x=>x.stufe||2;
+const hatStufen=a=>a.some(x=>x.stufe);
+function stufenZiel(n){const t={1:Math.max(1,Math.round(n*.3)),3:Math.max(1,Math.round(n*.25))};t[2]=Math.max(0,n-t[1]-t[3]);return t}
+function stufenAuswahl(aufgaben,n,rnd){
+  if(!hatStufen(aufgaben))return pick(aufgaben,n,rnd);
+  n=Math.min(n,aufgaben.length);const t=stufenZiel(n);
+  const pools={1:[],2:[],3:[]};shuffle(aufgaben,rnd).forEach(a=>pools[stufeVon(a)].push(a));
+  const out=[];[1,2,3].forEach(s=>out.push(...pools[s].splice(0,t[s])));
+  for(const s of [2,1,3])while(out.length<n&&pools[s].length)out.push(pools[s].shift());
+  return out.sort((a,b)=>stufeVon(a)-stufeVon(b));
+}
+function stufenMix(us,n){
+  const t=stufenZiel(n),out=[];
+  [1,2,3].forEach(s=>{
+    const pools=shuffle(us).map(u=>shuffle(u.aufgaben.filter(a=>stufeVon(a)===s)));
+    let got=0;for(let r=0;got<t[s]&&r<30;r++)pools.forEach(p=>{if(got<t[s]&&p[r]){out.push(p[r]);got++}});
+  });
+  return out;
+}
 function hash(s){let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return (h>>>0).toString(36)}
 function rng(seed){let a=seed>>>0;return function(){a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296}}
 function noAuto(inp){inp.setAttribute('autocapitalize','off');inp.setAttribute('autocomplete','off');inp.setAttribute('autocorrect','off');inp.setAttribute('spellcheck','false')}
@@ -352,11 +374,14 @@ function seiteThema(th){
 let R=null;
 function startRound(spec){
   let list=[];
-  if(spec.art==='uebung'){list=pick(spec.u.aufgaben,spec.u.runde||8)}
+  if(spec.art==='uebung'){list=stufenAuswahl(spec.u.aufgaben,spec.u.runde||8)}
   else if(spec.art==='mix'){
-    const us=shuffle(spec.th.uebungen);const pools=us.map(u=>shuffle(u.aufgaben));
-    for(let r=0;list.length<8&&r<3;r++)pools.forEach(p=>{if(list.length<8&&p[r])list.push(p[r])});
-    list=shuffle(list);
+    if(spec.th.uebungen.some(u=>hatStufen(u.aufgaben)))list=stufenMix(spec.th.uebungen,10);
+    else{
+      const us=shuffle(spec.th.uebungen);const pools=us.map(u=>shuffle(u.aufgaben));
+      for(let r=0;list.length<8&&r<3;r++)pools.forEach(p=>{if(list.length<8&&p[r])list.push(p[r])});
+      list=shuffle(list);
+    }
   }else if(spec.art==='bunt'){
     const us=[];Object.values(TH).filter(t=>!t.archiv).forEach(t=>t.uebungen.forEach(u=>us.push(u)));
     const chosen=new Set();
@@ -388,7 +413,7 @@ function showItem(){
 
   const card=el('div','card');
   const quelle=R.spec.art==='uebung'?'':(R.spec.art==='mix'?'':FACH[th.fach].emoji+' '+esc(th.titel)+' · ');
-  card.appendChild(el('div','modtitle',quelle+(u.emoji||'')+' '+esc(u.titel)));
+  card.appendChild(el('div','modtitle',quelle+(u.emoji||'')+' '+esc(u.titel)+(item.stufe?' <span class="stufe s'+item.stufe+'">'+STUFE_NAME[item.stufe]+'</span>':'')));
   if(u.merke){
     const mk=el('details','merke');mk.open=(R.i===0&&R.spec.art==='uebung');
     mk.innerHTML='<summary>💡 Merke</summary><div style="margin-top:6px">'+u.merke+'</div>';card.appendChild(mk);
@@ -909,7 +934,7 @@ function arbeitsblatt(th,o,seed){
   let loes='<div class="paper ab-loes"><div class="ab-kopf">'+maskottchen()+'<div class="tt"><span class="ab-fach">Lösungen · '+esc(f.titel)+'</span><h2>'+esc(th.titel)+'</h2></div></div>';
   us.forEach(u=>{
     const rnd=rng(seed^parseInt(hash(u._key),36));
-    const items=pick(u.aufgaben,Math.min(o.n,u.aufgaben.length),rnd);
+    const items=stufenAuswahl(u.aufgaben,Math.min(o.n,u.aufgaben.length),rnd);
     /* gleiche Aufträge gruppieren, Reihenfolge der ersten Nennung behalten */
     const gruppen=[];const map={};
     items.forEach(it=>{const a=druckAuftrag(it);if(!map[a]){map[a]=[];gruppen.push([a,map[a]])}map[a].push(it)});

@@ -365,3 +365,7 @@ header h1,.fach .t,.fachkopf h2,.themakopf h2,.end h2,.sticker h2,.wide .t,.welt
 [data-welt=fussball] .weltbtn{border-color:#1D9053}
 [data-welt=fussball] .bubble{border-color:#1D9053}
 [data-welt=fussball] .bubble::before{border-right-color:#1D9053}
+
+/* Stufen-Abzeichen (Einstieg, Mittel, Knifflig) */
+.stufe{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:99px;font-size:12px;letter-spacing:0;text-transform:none;vertical-align:1px;background:#EEF2F7;color:#3B4252}
+.stufe.s1{background:#DFF5E7;color:#1E6B3F}.stufe.s2{background:#FFF3C4;color:#7A5B00}.stufe.s3{background:#FDE3E3;color:#9B2C2C}

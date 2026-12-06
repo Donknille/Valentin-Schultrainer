@@ -66,6 +66,7 @@ for(const th of themen){
       const wa=wu+' › Aufgabe '+(ai+1);
       const js=JSON.stringify(a);if(gesehen.has(js))H(wa,'ist doppelt');gesehen.add(js);
       if(!a||!TYPEN.includes(a.t)){F(wa,'unbekannter Typ "'+(a&&a.t)+'" (erlaubt: '+TYPEN.join(', ')+')');return}
+      if(a.stufe!==undefined&&![1,2,3].includes(a.stufe))F(wa,'"stufe" muss 1 (Einstieg), 2 (Mittel) oder 3 (Knifflig) sein');
       if(/—/.test(js))H(wa,'enthält einen langen Gedankenstrich (—)');
       switch(a.t){
         case 'luecke':{
